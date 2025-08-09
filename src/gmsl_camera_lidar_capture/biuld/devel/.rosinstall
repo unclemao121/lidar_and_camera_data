@@ -1,0 +1,2 @@
+- setup-file:
+    local-name: /home/nvidia/catkin_ws/src/gmsl_camera_lidar_capture/biuld/devel/setup.sh
