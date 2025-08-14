@@ -1,3 +1,6 @@
+Lidar:rslidar 
+Camera: 6*GMSL camera
+
 STEP:
 1 source devel/setup.bash
 2 roslaunch rslidar_sdk start.launch
