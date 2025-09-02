@@ -1,8 +1,0 @@
-prefix=/home/nvidia/catkin_ws/devel
-
-Name: rslidar_sdk
-Description: Description of rslidar_sdk
-Version: 1.5.16
-Cflags: 
-Libs: -L${prefix}/lib 
-Requires: sensor_msgs roslib

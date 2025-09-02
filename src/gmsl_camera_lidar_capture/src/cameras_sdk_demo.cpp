@@ -24,6 +24,9 @@
 #include <ros/ros.h>
 #include <rosbag/bag.h>
 
+// 添加IMU支持
+#include <sensor_msgs/Imu.h>
+
 using namespace std::chrono;
 using std::string;
 
@@ -48,6 +51,12 @@ sensor_msgs::PointCloud2::ConstPtr latest_cloud_msg;
 std::mutex cloud_mutex;
 uint64_t last_lidar_time = 0;
 bool lidar_data_ready = false;
+
+// IMU全局变量
+sensor_msgs::Imu::ConstPtr latest_imu_msg;
+std::mutex imu_mutex;
+uint64_t last_imu_time = 0;
+bool imu_data_ready = false;
 
 void handler(int) {
     std::cout << "Will exit..." << std::endl;
@@ -225,6 +234,37 @@ void cloudCallback(const sensor_msgs::PointCloud2::ConstPtr& msg) {
     lidar_data_ready = true;
 }
 
+// IMU回调函数
+void imuCallback(const sensor_msgs::Imu::ConstPtr& msg) {
+    std::lock_guard<std::mutex> lock(imu_mutex);
+    latest_imu_msg = msg;
+    imu_data_ready = true;
+}
+
+// 保存IMU数据到文件
+void saveImuData(const sensor_msgs::Imu::ConstPtr& imu_msg, const std::string& filename) {
+    std::ofstream imu_file(filename);
+    if (imu_file.is_open()) {
+        imu_file << "timestamp: " << imu_msg->header.stamp.toNSec() << "\n";
+        imu_file << "orientation: " 
+                 << imu_msg->orientation.x << ", "
+                 << imu_msg->orientation.y << ", "
+                 << imu_msg->orientation.z << ", "
+                 << imu_msg->orientation.w << "\n";
+        imu_file << "angular_velocity: " 
+                 << imu_msg->angular_velocity.x << ", "
+                 << imu_msg->angular_velocity.y << ", "
+                 << imu_msg->angular_velocity.z << "\n";
+        imu_file << "linear_acceleration: " 
+                 << imu_msg->linear_acceleration.x << ", "
+                 << imu_msg->linear_acceleration.y << ", "
+                 << imu_msg->linear_acceleration.z << "\n";
+        imu_file.close();
+    } else {
+        std::cerr << "Failed to open IMU file: " << filename << std::endl;
+    }
+}
+
 int main(int argc, char *argv[]) {
     // 设置相机参数为6个同步相机
     camera_num = 6;
@@ -272,12 +312,24 @@ int main(int argc, char *argv[]) {
     if(access(pc_dir.c_str(), F_OK) ){
         mkdir(pc_dir.c_str(), 0777);
     }
+    
+    // 创建IMU存储目录
+    std::string imu_dir = "./imu";
+    if(access(imu_dir.c_str(), F_OK) ){
+        mkdir(imu_dir.c_str(), 0777);
+    }
 
     // 初始化ROS节点
     ros::init(argc, argv, "multisensor_capture");
     ros::NodeHandle nh;
-    ros::Subscriber sub = nh.subscribe<sensor_msgs::PointCloud2>("/rslidar_points", 1, cloudCallback);
-    ros::AsyncSpinner spinner(1); // 单线程spinner
+    
+    // 订阅激光雷达话题
+    ros::Subscriber lidar_sub = nh.subscribe<sensor_msgs::PointCloud2>("/rslidar_points", 1, cloudCallback);
+    
+    // 订阅IMU话题 - 根据实际IMU话题名称修改
+    ros::Subscriber imu_sub = nh.subscribe<sensor_msgs::Imu>("/imu/data", 10, imuCallback);
+    
+    ros::AsyncSpinner spinner(2); // 使用2个线程处理回调
     spinner.start();
 
     signal(SIGINT, &handler);
@@ -318,6 +370,19 @@ int main(int argc, char *argv[]) {
                 }
             }
             
+            // 获取IMU数据
+            sensor_msgs::Imu::ConstPtr imu_msg;
+            uint64_t imu_timestamp = 0;
+            
+            {
+                std::lock_guard<std::mutex> lock(imu_mutex);
+                if (imu_data_ready && latest_imu_msg) {
+                    imu_msg = latest_imu_msg;
+                    imu_timestamp = imu_msg->header.stamp.toNSec();
+                    imu_data_ready = false;
+                }
+            }
+            
             // 如果获取到有效的激光雷达数据
             if (cloud_msg && lidar_timestamp != 0) {
                 // 保存点云数据
@@ -327,6 +392,13 @@ int main(int argc, char *argv[]) {
                 std::string pc_filename = pc_dir + "/lidar_" + std::to_string(lidar_timestamp) + ".pcd";
                 pcl::io::savePCDFileBinary(pc_filename, cloud);
                 std::cout << "Saved point cloud: " << pc_filename << std::endl;
+                
+                // 保存IMU数据（如果可用）
+                if (imu_msg && imu_timestamp != 0) {
+                    std::string imu_filename = imu_dir + "/imu_" + std::to_string(lidar_timestamp) + ".txt";
+                    saveImuData(imu_msg, imu_filename);
+                    std::cout << "Saved IMU data: " << imu_filename << std::endl;
+                }
                 
                 // 获取所有相机图像
                 for (uint32_t i = 0; i < camera_num; i++) {
