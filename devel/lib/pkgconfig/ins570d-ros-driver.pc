@@ -1,0 +1,8 @@
+prefix=/home/nvidia/catkin_ws/devel
+
+Name: ins570d-ros-driver
+Description: Description of ins570d-ros-driver
+Version: 0.0.2
+Cflags: 
+Libs: -L${prefix}/lib 
+Requires: roscpp geometry_msgs sensor_msgs serial std_msgs std_srvs tf
